@@ -19,3 +19,8 @@ __pycache__/
 # ОС
 .DS_Store
 Thumbs.db
+
+# Pytest / Coverage
+.pytest_cache/
+.coverage
+htmlcov/

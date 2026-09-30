@@ -54,7 +54,7 @@ def test_get_challenge_for_existing_user(client, registered_user):
     # Проверяем значения
     assert data['salt'] == registered_user['salt']
     assert len(data['challenge']) == 64   # 32 байта = 64 hex-символа
-    assert data['expiresIn'] == 300
+    assert data['expiresIn'] == 120
     assert isinstance(data['timestamp'], int)
     # Timestamp должен быть примерно "сейчас"
     assert abs(data['timestamp'] - int(time.time())) < 5

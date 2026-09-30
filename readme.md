@@ -63,7 +63,7 @@ python app.py
 3. Отправка `{username, passwordHash, challenge, timestamp}`
 
 **Сервер:**
-1. Проверка timestamp (< 5 минут)
+1. Проверка timestamp (< 2 минут)
 2. Проверка challenge (существует, не использован)
 3. Пометка challenge использованным
 4. Сравнение хешей через `secrets.compare_digest`
@@ -103,6 +103,6 @@ python app.py
 | PBKDF2 + соль | Взлом при утечке БД |
 | Хеш на клиенте | Перехват пароля |
 | Challenge | Replay Attack |
-| Timestamp 5 мин | Старые запросы |
+| Timestamp 2 мин | Старые запросы |
 | zxcvbn | Слабые пароли |
 
