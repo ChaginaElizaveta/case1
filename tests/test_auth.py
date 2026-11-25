@@ -2,9 +2,9 @@
 Тесты для системы аутентификации.
 
 Покрываемые сценарии:
-1. Запрос challenge без username
-2. Запрос challenge для существующего пользователя
-3. Challenge уникален (два запроса → разные)
+1. Запрос challenge без username 
+2. Запрос challenge для существующего пользователя Positive
+3. Challenge уникален (два запроса → разные) Positive
 4. Вход без challenge
 5. Вход без timestamp
 6. Вход с просроченным timestamp (>5 мин)
@@ -204,3 +204,121 @@ def test_challenge_reuse_rejected(client, registered_user):
     data_2 = response_2.get_json()
     assert data_2['success'] is False
     assert 'использован' in data_2['message'].lower()
+
+    import time
+import pytest
+
+# ============================================
+# ТЕСТ 8: Успешный логин создает куку и сессию
+# ============================================
+def test_login_creates_session_and_cookie(client, registered_user):
+    username = registered_user['username']
+    
+    # 1. Получаем challenge
+    r = client.get(f"/api/get-challenge?username={username}")
+    challenge_data = r.get_json()
+    
+    # 2. Логинимся
+    response = client.post('/api/login', json={
+        'username': username,
+        'passwordHash': registered_user['passwordHash'],
+        'challenge': challenge_data['challenge'],
+        'timestamp': challenge_data['timestamp']
+    })
+    
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data['success'] is True
+    
+    # 3. Проверяем, что кука установилась
+    # Flask test client автоматически сохраняет куки в response.headers
+    cookies = response.headers.getlist('Set-Cookie')
+    assert any('session_id=' in cookie for cookie in cookies)
+    # Проверяем, что кука HttpOnly (флаг HttpOnly)
+    assert any('HttpOnly' in cookie for cookie in cookies)
+
+# ============================================
+# ТЕСТ 9: Доступ к /api/profile с кукой и без
+# ============================================
+def test_profile_access(client, registered_user):
+    username = registered_user['username']
+    
+    # 1. Без куки — отказ
+    response_no_cookie = client.get('/api/profile')
+    assert response_no_cookie.status_code == 401
+    
+    # 2. Логинимся, чтобы получить куку
+    r = client.get(f"/api/get-challenge?username={username}")
+    challenge_data = r.get_json()
+    client.post('/api/login', json={
+        'username': username,
+        'passwordHash': registered_user['passwordHash'],
+        'challenge': challenge_data['challenge'],
+        'timestamp': challenge_data['timestamp']
+    })
+    
+    # 3. С кукой — успех (test_client запоминает куки между запросами)
+    response_with_cookie = client.get('/api/profile')
+    assert response_with_cookie.status_code == 200
+    assert response_with_cookie.get_json()['user']['username'] == username
+
+# ============================================
+# ТЕСТ 10: Logout удаляет сессию
+# ============================================
+def test_logout(client, registered_user):
+    username = registered_user['username']
+    
+    # Логинимся
+    r = client.get(f"/api/get-challenge?username={username}")
+    challenge_data = r.get_json()
+    client.post('/api/login', json={
+        'username': username,
+        'passwordHash': registered_user['passwordHash'],
+        'challenge': challenge_data['challenge'],
+        'timestamp': challenge_data['timestamp']
+    })
+    
+    # Проверяем, что профиль доступен
+    assert client.get('/api/profile').status_code == 200
+    
+    # Выходим
+    logout_response = client.post('/api/logout')
+    assert logout_response.status_code == 200
+    
+    # Проверяем, что профиль больше недоступен (кука удалена)
+    assert client.get('/api/profile').status_code == 401
+
+# ============================================
+# ТЕСТ 11: Блокировка после 5 неудачных попыток
+# ============================================
+def test_bruteforce_lockout(client, registered_user):
+    username = registered_user['username']
+    
+    # Делаем 5 неудачных попыток
+    for i in range(5):
+        r = client.get(f"/api/get-challenge?username={username}")
+        challenge_data = r.get_json()
+        
+        # Неверный пароль
+        response = client.post('/api/login', json={
+            'username': username,
+            'passwordHash': '0' * 64,  # заведомо неверный хеш
+            'challenge': challenge_data['challenge'],
+            'timestamp': challenge_data['timestamp']
+        })
+        assert response.status_code == 401
+    
+    # 6-я попытка (даже с правильным паролем) должна быть заблокирована
+    r = client.get(f"/api/get-challenge?username={username}")
+    challenge_data = r.get_json()
+    
+    response_locked = client.post('/api/login', json={
+        'username': username,
+        'passwordHash': registered_user['passwordHash'],
+        'challenge': challenge_data['challenge'],
+        'timestamp': challenge_data['timestamp']
+    })
+    
+    # Ожидаем 429 (Too Many Requests)
+    assert response_locked.status_code == 429
+    assert 'заблокирован' in response_locked.get_json()['message'].lower()

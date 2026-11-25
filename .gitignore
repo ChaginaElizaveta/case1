@@ -24,3 +24,5 @@ Thumbs.db
 .pytest_cache/
 .coverage
 htmlcov/
+
+P&N path.md
