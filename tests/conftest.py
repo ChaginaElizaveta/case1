@@ -6,7 +6,7 @@ import tempfile
 # Добавляем корень проекта в путь, чтобы импортировать app
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from app import app as flask_app, init_db, get_db
+from backend.app import app as flask_app, init_db, get_db
 
 
 @pytest.fixture

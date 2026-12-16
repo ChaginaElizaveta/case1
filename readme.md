@@ -1,42 +1,62 @@
 # 🔐 Система аутентификации
 
-Регистрация и вход с хешированием пароля на клиенте.
+Веб-приложение с регистрацией и входом, хешированием пароля на клиенте, серверными сессиями в HttpOnly-куках и контейнеризацией (Flask + Nginx).
+
 ---
 
 ## 🛠️ Технологии
 
-- **Frontend:** HTML, CSS, JavaScript
+- **Frontend:** HTML, CSS, JavaScript (отдаётся Nginx)
 - **Backend:** Python, Flask
 - **БД:** SQLite
 - **Хеширование:** PBKDF2 (Web Crypto API)
 - **Проверка пароля:** zxcvbn (JS)
+- **Контейнеризация:** Docker, Docker Compose, Nginx (reverse proxy)
 
 ---
 
 ## 📁 Структура
 
+
 ```
 case1/
-├── app.py
-├── requirements.txt
-├──tests/
-├── templates/
-│   └── index.html
-├── users.db
-└── venv/
+├── backend/
+│   ├── app.py
+│   ├── requirements.txt
+│   ├── Dockerfile
+│   └── users.db
+├── frontend/
+│   ├── index.html
+│   ├── nginx.conf
+│   └── Dockerfile
+├── tests/
+│   ├── __init__.py
+│   ├── conftest.py
+│   └── test_auth.py
+├── docker-compose.yml
+├── .dockerignore
+├── .gitignore
+├── pytest.ini
+└── readme.md
 ```
 
 ---
 
 ## 🚀 Запуск
 
+### Через Docker (рекомендуется)
+
 ```bash
-.\venv\Scripts\activate
-pip install -r requirements.txt
-python app.py
+docker compose up --build
 ```
 
-Открыть: http://localhost:5000
+```bash
+.\venv\Scripts\activate
+pip install -r backend/requirements.txt
+python backend/app.py
+```
+
+Открыть: http://localhost:8080
 
 ---
 
@@ -45,7 +65,7 @@ python app.py
 ### Регистрация
 
 **Клиент:**
-1. Ввод логина и пароля
+1. Ввод логина и двух паролей
 2. zxcvbn проверяет силу (оценка ≥ 3)
 3. Генерация соли (16 байт)
 4. PBKDF2(password + salt) — 100 000 итераций
@@ -62,11 +82,19 @@ python app.py
 2. PBKDF2(password + salt)
 3. Отправка `{username, passwordHash, challenge, timestamp}`
 
-**Сервер:**
-1. Проверка timestamp (< 2 минут)
-2. Проверка challenge (существует, не использован)
-3. Пометка challenge использованным
-4. Сравнение хешей через `secrets.compare_digest`
+**Сервер:** 
+1. Проверка блокировки (Brute-force protection)
+2. Проверка timestamp (< 2 минут)
+3. Проверка challenge (существует, не использован)
+4. Пометка challenge использованным
+5. Сравнение хешей через `secrets.compare_digest`
+6. При успехе — создание сессии (sessions) и установка HttpOnly-куки `session_id`
+
+### Сессии
+* После успешного входа сервер генерирует непрозрачный токен (64 hex-символа) и сохраняет его в таблице sessions.
+* Клиенту устанавливается кука session_id с флагами HttpOnly (защита от XSS) и SameSite=Lax (защита от CSRF).
+* Время жизни сессии — 1 час.
+* Маршруты `/api/profile` и `/api/logout` защищены декоратором `@login_required`.
 
 ### SHA256:
     Входные данные 
@@ -86,6 +114,8 @@ python app.py
 - `password_hash` — PBKDF2-хеш (64 hex)
 - `salt` — соль (32 hex)
 - `created_at` — дата регистрации
+- `failed_attempts` — счётчик неудачных попыток входа
+- `lockout_until` — время блокировки после 5 неудач
 
 ### `challenges`
 - `id` — первичный ключ
@@ -94,9 +124,21 @@ python app.py
 - `created_at` — когда создан
 - `used` — 0/1
 
+### `sessions`
+- `id` — токен сессии (64 hex, первичный ключ)
+- `user_id` — ссылка на users.id
+- `created_at` — дата создания
+- `expires_at` — время истечения (UTC)
+- `ip_address` — IP клиента
+
+### `sqlite_sequence`
+- Служебная таблица SQLite (создаётся автоматически).
+- Хранит последний использованный номер `AUTOINCREMENT` для таблиц `users` и `challenges`.
+- Используется СУБД для генерации следующих `id`.
+
 ---
 
-## 🔒 Защита
+### 🔒 Защита
 
 | Механизм | От чего |
 |----------|---------|
@@ -105,4 +147,18 @@ python app.py
 | Challenge | Replay Attack |
 | Timestamp 2 мин | Старые запросы |
 | zxcvbn | Слабые пароли |
+| HttpOnly-кука | Кража токена через XSS |
+| SameSite=Lax | CSRF-атаки |
+| Блокировка после 5 попыток | Brute-force |
+| Параметризованные SQL-запросы | SQL-инъекции |
+| Volume для `users.db` | Потеря данных при перезапуске контейнера |
 
+### 🐳 Docker
+
+Проект разделён на два контейнера:
+- **frontend** — Nginx, раздаёт `index.html` и проксирует `/api/*` в backend
+- **backend** — Flask + SQLite, слушает порт 5000 внутри сети Docker
+
+Nginx настроен через `frontend/nginx.conf` как reverse proxy, поэтому браузер работает с единым origin `http://localhost:8080` — куки сессии работают корректно без CORS-костылей.
+
+Для сохранения базы данных используется volume `./backend:/app`, поэтому `users.db` не теряется при перезапуске контейнеров.

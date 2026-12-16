@@ -2,5 +2,9 @@ venv/
 __pycache__/
 *.pyc
 .pytest_cache/
-.git/
+.github/
+htmlcov/
+tests/
+templates/
+*.md
 users.db

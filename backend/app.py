@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, request, jsonify
 from flask_cors import CORS
 import sqlite3
 import secrets
@@ -213,9 +213,9 @@ def login_required(f):
 # МАРШРУТЫ
 # ============================================
 
-@app.route('/')
-def index():
-    return render_template('index.html')
+# @app.route('/')
+# def index():
+#     return render_template('index.html')
 
 @app.route('/api/register', methods=['POST'])
 def register():
@@ -444,6 +444,6 @@ if __name__ == '__main__':
     print('🚀 ЗАПУСК СЕРВЕРА')
     print('=' * 60)
     init_db()
-    print('🌐 Откройте: http://localhost:5000')
+    print('🌐 Откройте: http://localhost:8080')
     print('=' * 60 + '\n')
-    app.run(host='0.0.0.0', port=5000, debug=True)
+    app.run(host='0.0.0.0', port=5000, debug=True, use_reloader=False)
